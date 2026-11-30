@@ -44,6 +44,10 @@ import {
   type WebRemoteControlIpcManager,
 } from "./desktopWebRemoteControlIpc.js";
 import { openFileUrlInDefaultApp, openPathInDefaultApp } from "./desktopMainIpcHelpers.js";
+import {
+  createCaptchaVerificationController,
+  parseCaptchaVerificationRequest,
+} from "./desktopCaptchaVerification.js";
 import type { ConfirmExecutableFileOpen } from "@desktop/main/file-open-apps/index.js";
 import { getStabilityLifecycleScene } from "@desktop/main/desktopStabilityTelemetry.js";
 
@@ -393,6 +397,22 @@ export function registerRemoteIpcHandlers(options: {
   ipcMain.handle(PlatformChannels.OpenExternalFile, async (_event, rawPath: string) =>
     openPathInDefaultApp(rawPath, options.logger, options.confirmExecutableFileOpen),
   );
+
+  // 人机验证窗口（specs/manual-claim-captcha.md）：Main 持有窗口与页面消息，
+  // Renderer 只经平台服务取本轮参数、回传校验结果、关闭窗口。
+  const captchaVerification = createCaptchaVerificationController({ logger: options.logger });
+  ipcMain.handle(PlatformChannels.RequestCaptchaVerification, (event, raw: unknown) =>
+    captchaVerification.requestCaptchaParam(
+      parseCaptchaVerificationRequest(raw),
+      BrowserWindow.fromWebContents(event.sender),
+    ),
+  );
+  ipcMain.handle(PlatformChannels.ReportCaptchaVerification, (_event, accepted: unknown) =>
+    captchaVerification.reportCaptchaVerification(accepted === true),
+  );
+  ipcMain.handle(PlatformChannels.CloseCaptchaVerification, () => {
+    captchaVerification.closeCaptchaVerification();
+  });
 
   ipcMain.on(PlatformChannels.RendererReady, (event) => {
     const hasPendingOAuthCallback = deliverPendingDeepLink(event.sender);
