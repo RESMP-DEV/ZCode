@@ -1,4 +1,5 @@
-import type { ReactNode } from "react";
+import { useContext, type ReactNode } from "react";
+import { ProjectTaskListContext } from "@/project-sidebar/ProjectTaskListContext.js";
 import { SortableProjects } from "@/project-sidebar/SortableProjects.js";
 import type {
   ProjectSidebarProps,
@@ -41,12 +42,27 @@ export function ProjectSections({
   loading: boolean;
 }) {
   const foreignHosts = new Set(directory.hosts.map((host) => host.id));
+  const reveal = useContext(ProjectTaskListContext).revealTask;
+  const revealSection =
+    reveal && !reveal.pinned
+      ? reveal.projectId
+        ? projects.some(
+            (project) =>
+              project.id === reveal.projectId &&
+              project.hostId === reveal.hostId &&
+              !project.pinned,
+          )
+          ? "projects"
+          : undefined
+        : "conversations"
+      : undefined;
   const localTasks = selectProjectRows(tree, { kind: "project", projectId: null }).filter(
     (task) => task.hostId === "local" && !foreignHosts.has(task.hostId),
   );
   return (
     <PurposeSections
       tree={tree}
+      revealSection={revealSection}
       onAdd={onAddProject}
       hasExpandedProjects={hasExpandedProjects}
       canToggleProjects={canToggleProjects}

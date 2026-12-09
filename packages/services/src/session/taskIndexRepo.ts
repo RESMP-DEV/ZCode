@@ -2333,17 +2333,17 @@ export class TaskIndexRepo {
         );
         // 归档宽限锚点（specs/session-sweeper.md）：手动归档是用户此刻的「已完成」
         // 信号，1 天宽限从归档动作起算（archived_at），与该行先前的 updated_at
-        // 无关——否则归档一个两天没动的任务会立刻可清理。解除归档清空锚点，
-        // 重新归档重新起算。auto-archive（archiveStaleTasks）不打点，存量行为经
-        // COALESCE(archived_at, updated_at) 保持不变。
+        // 无关——否则归档一个两天没动的任务会立刻可清理。解除归档（1→0）清空锚点并记录
+        // 上游的 unarchived_at（防止自动归档在下一轮扫描立刻拉回），重新归档重新起算。
+        // auto-archive（archiveStaleTasks）不打点，存量行为经 COALESCE(archived_at, updated_at) 保持不变。
         if (params.patch.archived === true && row.archived !== 1) {
           db.prepare(
             "UPDATE tasks SET archived_at = ? WHERE workspace_key = ? AND task_id = ?",
           ).run(Date.now(), row.workspace_key, row.task_id);
         } else if (params.patch.archived === false && row.archived === 1) {
           db.prepare(
-            "UPDATE tasks SET archived_at = NULL WHERE workspace_key = ? AND task_id = ?",
-          ).run(row.workspace_key, row.task_id);
+            "UPDATE tasks SET archived_at = NULL, unarchived_at = ? WHERE workspace_key = ? AND task_id = ?",
+          ).run(Date.now(), row.workspace_key, row.task_id);
         }
         const result = rowToMeta(this.getTaskRow(params)!);
         // 归档是一次性暂停事件；重复请求不能覆盖用户在归档后手动开启的选择。

@@ -30,16 +30,16 @@ export async function executeToolBatch(
   const maxConcurrency = options?.maxConcurrency ?? deps.maxConcurrency;
 
   if (toolCalls.length <= maxConcurrency) {
-    return Promise.all(toolCalls.map((tc) => executeOne(tc, options)));
+    return settleBatch(toolCalls.map((tc) => executeOne(tc, options)));
   }
 
   const results: ToolExecutionResult[] = [];
   for (let i = 0; i < toolCalls.length; i += maxConcurrency) {
     const batch = toolCalls.slice(i, i + maxConcurrency);
     // 与上方并发充足路径一致直接透传 options：逐字段手抄会在新增选项（如 offPeakTurn、
-      // 上游 v3.18 的 pluginDiscoveryUi、v4.0 的 responseId）时静默丢失，分批执行的批间
-      // 行为随之与快路径分叉。
-    const batchResults = await Promise.all(batch.map((tc) => executeOne(tc, options)));
+    // 上游 v3.18 的 pluginDiscoveryUi、v4.0 的 responseId、v4.2 的 onFileMutation）时
+    // 静默丢失，分批执行的批间行为随之与快路径分叉。
+    const batchResults = await settleBatch(batch.map((tc) => executeOne(tc, options)));
     results.push(...batchResults);
   }
   return results;
@@ -70,8 +70,8 @@ export async function* executeToolSchedule(
     yield { type: "batch_start", parallelGroupIndex: groupIndex, toolCallIds: group };
 
     // 逐字段手抄曾在这里丢掉 offPeakTurn（上游 v3.18 的 pluginDiscoveryUi、v4.0 的
-    // responseId 同样被透传覆盖），调度组内的闲时轮身份判定随之失效；透传全部 options
-    // 仅覆盖 maxConcurrency。
+    // responseId、v4.2 的 onFileMutation 同样被透传覆盖），调度组内的闲时轮身份判定
+    // 随之失效；透传全部 options 仅覆盖 maxConcurrency。
     const groupResults = await executeBatch(groupTools, { ...options, maxConcurrency });
     allResults.push(...groupResults);
 
@@ -145,4 +145,12 @@ export async function* executeToolSchedule(
   }
 
   return allResults;
+}
+
+async function settleBatch(calls: Promise<ToolExecutionResult>[]): Promise<ToolExecutionResult[]> {
+  // 单个工具事件保存失败不能让仍在写文件的 sibling 脱离本轮生命周期。
+  const settled = await Promise.allSettled(calls);
+  const failure = settled.find((result) => result.status === "rejected");
+  if (failure?.status === "rejected") throw failure.reason;
+  return settled.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
 }
