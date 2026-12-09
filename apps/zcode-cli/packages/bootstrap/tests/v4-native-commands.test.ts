@@ -903,7 +903,8 @@ describe("v4 原生 sendText", () => {
 
     expect(app.sendInput.mock.calls[0]?.[1]).toEqual(
       expect.objectContaining({
-        toolDisallowlist: ["CronCreate", "CronUpdate", "CronDelete"],
+        // fork：CronDelete 刻意可见，供执行轮按 currentTurnAutomationId 做 scoped 自清理（见 prompt-turn.ts）。
+        toolDisallowlist: ["CronCreate", "CronUpdate"],
       }),
     );
     expect(app.sendInput.mock.calls[0]?.[1]?.intent).not.toHaveProperty("highspeed");
@@ -1433,7 +1434,8 @@ describe("v4 原生 sendText", () => {
         delivery: "start_turn",
         inputId: "cmd-1",
         queryId: "cmd-1",
-        toolDisallowlist: ["CronCreate", "CronUpdate", "CronDelete"],
+        // fork：CronDelete 刻意可见，供执行轮按 currentTurnAutomationId 做 scoped 自清理（见 prompt-turn.ts）。
+        toolDisallowlist: ["CronCreate", "CronUpdate"],
       }),
     );
     expect(app.steerTurn).not.toHaveBeenCalled();

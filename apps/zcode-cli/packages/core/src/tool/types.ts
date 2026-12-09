@@ -548,7 +548,9 @@ export interface ToolEntry extends ToolContractDeclaration {
    * read the world before it can build a preview belongs in {@link resolveInput}, which
    * runs earlier, is async, and whose result the whole downstream chain shares.
    */
-  prepareApproval?: (input: unknown, turnScope: ToolApprovalTurnScope) => ToolApprovalGate;
+  // turnScope 可选：executor（resolveToolApproval）总会传入（缺省 {}），但上游测试直接以单参调用
+  // workflow 工具的 prepareApproval；类型与 executor 默认值保持一致。
+  prepareApproval?: (input: unknown, turnScope?: ToolApprovalTurnScope) => ToolApprovalGate;
   inputSchema: JsonSchema;
   runtimeInputSchema?: unknown;
   runtimeOutputSchema?: unknown;

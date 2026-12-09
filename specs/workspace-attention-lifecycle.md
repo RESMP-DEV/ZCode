@@ -85,6 +85,8 @@ Renderer 侧栏 action
 
 - 默认开启：`taskAutoArchiveEnabled` 缺省 true、`taskAutoArchiveOlderThanDays` 缺省 3。存量 setting.json 中两键均缺席时一次性迁移为 true/3（标记 `taskAutoArchiveDefaultsInitialized`）；已显式保存过任一键的用户不受翻转。
 - 归档条件沿用既有 SQL（`archiveStaleTasks`）：未删除、未归档、未钉住、无未读、`updated_at` 早于阈值、`task_status='completed'`——即「没有活跃打开任务」；新增 JS 侧防御：meta 携带 `pendingInteraction` 的行跳过。
+- 手动取消归档视为一次用户活动（v4.2.0 合并起）：`coalesce(unarchived_at, 0)` 也须早于阈值，与上游 `archiveInactive` 的 I6 判据一致；否则超期任务被取消归档后，下一轮 sweep 会立刻写回归档。
+- 已知并存：上游 `createTaskAutoArchiveScheduler`（services 内每 5 分钟，`ProjectRepository.archiveInactive`，按 `host_id`、不看未读/完成态、发 `task_archived`）与本 sweep 读取同一对设置键，两条写入路径并存；收敛到单一所有者是待定设计决策。
 - 触发：既有 grouped view 读取时触发保持不变；新增 host 内周期 sweep（启动后 60s 首跑，之后每小时），scope 为 tasks-index 中出现过的全部 workspace。多窗口 host 并发 sweep 由 `archived = 0` 谓词与 BEGIN IMMEDIATE 事务保证幂等。
 
 ```

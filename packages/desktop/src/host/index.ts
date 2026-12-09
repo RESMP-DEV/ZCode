@@ -2840,6 +2840,9 @@ async function disposeHostResources(reason: string): Promise<HostShutdownResult>
     hostNetworkCapture.setCaptureId(null);
     hostSelfResourceTelemetry.stop();
     disposeLocalResourceTelemetry();
+    // 修复：此前只有 best-effort 路径停止周期归档 sweep，正常释放路径遗漏，60s/1h 定时器在
+    // host 资源释放后仍保持挂起。
+    stopTaskAutoArchiveSweep();
     disposeAttachedServicePorts();
     windowHostControllerRuntime.dispose();
     cronAutomationRepo.close();

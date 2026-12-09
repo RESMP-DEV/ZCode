@@ -944,9 +944,13 @@ export class TaskIndexRepo {
       "pinned = 0",
       "unread_at IS NULL",
       "updated_at < ?",
+      // Bug 根因（v4.2.0 合并时发现）：取消归档不改 updated_at，超期任务被手动取消归档后，
+      // 本 sweep 下一轮（1 小时）会立刻写回 archived=1。上游 archiveInactive 已用
+      // unarchived_at 修复同一问题（I6）；这里沿用同一判据：取消归档视为一次用户活动。
+      "coalesce(unarchived_at, 0) < ?",
       "task_status = 'completed'",
     ];
-    const args: Array<string | number> = [workspaceKey(params), cutoff];
+    const args: Array<string | number> = [workspaceKey(params), cutoff, cutoff];
     if (params.provider) {
       appendZCodeAgentIndexedProviderFilter(where, args, params.provider);
     }

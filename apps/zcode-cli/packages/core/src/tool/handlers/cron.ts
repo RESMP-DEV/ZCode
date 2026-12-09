@@ -458,7 +458,7 @@ export const cronDeleteToolEntry: ToolEntry = {
   // 边界评估过，allow 判定不受影响，钩子只在 ask 分支内运行）；交互轮保持 ask 走人工审批。
   // handler 内的 assertCronDeleteAllowed 仍独立复核同一身份，纵深防御不因此削弱。
   prepareApproval: (input, turnScope) => {
-    if (!turnScope.automationTurn) return { gate: "ask" };
+    if (!turnScope?.automationTurn) return { gate: "ask" };
     const parsed = CronDeleteInputSchema.safeParse(input);
     return parsed.success && parsed.data.id === turnScope.currentTurnAutomationId
       ? { gate: "proceed" }

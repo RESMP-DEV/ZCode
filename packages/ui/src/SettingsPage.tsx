@@ -862,8 +862,9 @@ export function SettingsPage({
   const [httpProxyCaCertPath, setHttpProxyCaCertPath] = useState("");
   const [embeddedBrowserAllowInsecureCertificates, setEmbeddedBrowserAllowInsecureCertificates] =
     useState(false);
-  const [taskAutoArchiveEnabled, setTaskAutoArchiveEnabled] = useState(false);
-  const [taskAutoArchiveOlderThanDays, setTaskAutoArchiveOlderThanDays] = useState(30);
+  // 初值与 validationAppSettings 的 fork 默认（开启 / 3 天）一致，避免设置加载前先闪现关闭 / 30 天。
+  const [taskAutoArchiveEnabled, setTaskAutoArchiveEnabled] = useState(true);
+  const [taskAutoArchiveOlderThanDays, setTaskAutoArchiveOlderThanDays] = useState(3);
   const [workspaceAutoImportEnabled, setWorkspaceAutoImportEnabled] = useState(true);
   const [workspaceAutoImportRoots, setWorkspaceAutoImportRoots] = useState<string[]>([]);
   const [closeToTrayOnWindows, setCloseToTrayOnWindows] = useState(Boolean(isWindowsDesktop));
@@ -1304,7 +1305,10 @@ export function SettingsPage({
         // 扫描的是本地磁盘并写入本地侧栏；远端 workspace 激活时 useServices()
         // 会解析到远端 host，必须固定用本地 host services，否则远端路径会
         // 被当成普通本地路径 ensure 成 tab。
-        { settingService: localHostServices.settingService, fileService: localHostServices.fileService },
+        {
+          settingService: localHostServices.settingService,
+          fileService: localHostServices.fileService,
+        },
         tabStoreApi,
       );
       toast(
@@ -1914,7 +1918,9 @@ export function SettingsPage({
                               onWorkspaceAutoImportEnabledChange={
                                 handleWorkspaceAutoImportEnabledChange
                               }
-                              onWorkspaceAutoImportRootsChange={handleWorkspaceAutoImportRootsChange}
+                              onWorkspaceAutoImportRootsChange={
+                                handleWorkspaceAutoImportRootsChange
+                              }
                               onRunWorkspaceAutoImportScan={handleRunWorkspaceAutoImportScan}
                               isDesktop={isDesktop}
                               isWindowsDesktop={isWindowsDesktop}
