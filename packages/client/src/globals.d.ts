@@ -6,6 +6,8 @@ import type {
   CuaAccessibilitySettingsResult,
   OpenCuaPermissionOnboardingOptions,
   PrepareCuaHelperPermissionDragResult,
+  RequestVerificationCaptchaRequest,
+  RequestVerificationCaptchaResult,
   AppSettings,
   BrowserViewOperationPayload,
   BrowserViewScreenshotSurfacePreparePayload,
@@ -280,6 +282,14 @@ declare global {
       openInFileManager(path: string): Promise<{ success: boolean; error?: string }>;
       /** 使用系统默认应用打开本地文件 */
       openExternalFile(path: string): Promise<{ success: boolean; error?: string }>;
+      /** 打开（或复用）人机验证窗口并等待本轮验证参数；窗口被关闭时返回 null */
+      requestCaptchaVerification?(
+        request?: RequestVerificationCaptchaRequest,
+      ): Promise<RequestVerificationCaptchaResult | null>;
+      /** 回传服务端对验证参数的校验结果 */
+      reportCaptchaVerification?(accepted: boolean): Promise<void>;
+      /** 关闭人机验证窗口（取消） */
+      closeCaptchaVerification?(): void;
       /** 打开 ZCode Computer Use 完整权限引导 */
       openCuaPermissionOnboarding?(
         options?: OpenCuaPermissionOnboardingOptions,

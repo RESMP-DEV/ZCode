@@ -1,11 +1,8 @@
-import type { IPlatformService } from "@zcode/shared";
 import type { RequestSecurityWorkspaceTab } from "@/request-security.js";
-export function RequestSecurityHost() {
-  return null;
-}
+export { RequestSecurityHost } from "./RequestSecurityHost.js";
+export { setRequestSecurityReporter } from "./claim.js";
 export function RequestSecurityWorkspaceBridge(_props: {
   workspaceTabs: readonly RequestSecurityWorkspaceTab[];
-}) {
+}): null {
   return null;
 }
-export function setRequestSecurityReporter(_reporter: IPlatformService | null): void {}
