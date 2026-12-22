@@ -1,6 +1,6 @@
 import { readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { BUILTIN_MODEL_PROVIDER_IDS, marketingPopupSchema } from "@zcode/shared";
+import { BUILTIN_MODEL_PROVIDER_IDS, PlatformChannels, marketingPopupSchema } from "@zcode/shared";
 import { TID_TASK_SETTINGS_BUTTON } from "@zcode/shared/test-ids";
 import {
   waitForTestIdByDom,
@@ -44,6 +44,71 @@ async function ledger() {
     }>;
   };
 }
+
+const E2E_CAPTCHA_REQUEST = {
+  sceneId: "e2e-scene",
+  prefix: "e2e-prefix",
+  region: "cn-hangzhou",
+  language: "en",
+};
+const E2E_CAPTCHA_CONFIG = {
+  enabled: true,
+  sceneId: E2E_CAPTCHA_REQUEST.sceneId,
+  prefix: E2E_CAPTCHA_REQUEST.prefix,
+  region: E2E_CAPTCHA_REQUEST.region,
+};
+interface CaptchaIpcMock {
+  params: string[];
+  requests: Array<Record<string, unknown> | null>;
+  reports: boolean[];
+  closes: number;
+}
+
+/** 只替换 Main 的验证码 IPC handler；Renderer → preload → Main 的真实领取链路保持不变。 */
+async function setCaptchaIpcMock(params: string[]) {
+  await browser.electron.execute(
+    (electron, channels) => {
+      const ipcMain = electron.ipcMain;
+      const state: CaptchaIpcMock = {
+        params: [...channels.params],
+        requests: [],
+        reports: [],
+        closes: 0,
+      };
+      (globalThis as typeof globalThis & { __e2eCaptchaIpc?: CaptchaIpcMock }).__e2eCaptchaIpc =
+        state;
+      ipcMain.removeHandler(channels.request);
+      ipcMain.handle(channels.request, (_event, raw: unknown) => {
+        state.requests.push((raw as Record<string, unknown> | null) ?? null);
+        const captchaVerifyParam = state.params.shift();
+        return captchaVerifyParam ? { captchaVerifyParam } : null;
+      });
+      ipcMain.removeHandler(channels.report);
+      ipcMain.handle(channels.report, (_event, accepted: unknown) => {
+        state.reports.push(accepted === true);
+      });
+      ipcMain.removeHandler(channels.close);
+      ipcMain.handle(channels.close, () => {
+        state.closes += 1;
+      });
+    },
+    {
+      request: PlatformChannels.RequestCaptchaVerification,
+      report: PlatformChannels.ReportCaptchaVerification,
+      close: PlatformChannels.CloseCaptchaVerification,
+      params,
+    },
+  );
+}
+
+async function captchaIpcMock(): Promise<CaptchaIpcMock | null> {
+  return browser.electron.execute(
+    () =>
+      (globalThis as typeof globalThis & { __e2eCaptchaIpc?: CaptchaIpcMock }).__e2eCaptchaIpc ??
+      null,
+  );
+}
+
 let currentActionCampaignId = "";
 async function deliverAction(action: unknown) {
   const response = await fetch(`${origin()}/__e2e/marketing/action-delivery`, {
@@ -117,6 +182,7 @@ describe("Marketing Touch delivery", () => {
   });
   beforeEach(async function () {
     const title = this.currentTest!.title;
+    const claimVerification = title.startsWith("MTC-CLAIM");
     await fetch(`${origin()}/__e2e/marketing/reset`, {
       method: "POST",
       body: JSON.stringify({
@@ -127,8 +193,16 @@ describe("Marketing Touch delivery", () => {
           title.startsWith("MTE-06 stale popup") ||
           title.startsWith("MTE-08:") ||
           title.startsWith("MTE-09:"),
-        banner: title.startsWith("MTC-11:") || title.startsWith("MTE-06 stale banner"),
+        banner:
+          title.startsWith("MTC-11:") ||
+          title.startsWith("MTE-06 stale banner") ||
+          claimVerification,
       }),
+    });
+    // 验证码配置必须在重载前写入 client/configs 夹具，确保新 Host 首次读取就命中。
+    await fetch(`${origin()}/__e2e/coding-plan/captcha-config`, {
+      method: "POST",
+      body: JSON.stringify({ captcha: claimVerification ? E2E_CAPTCHA_CONFIG : null }),
     });
     // 英文文案和请求头必须由夹具明确声明；先退出，避免旧进程的关闭写回覆盖语言。
     await quitElectronAppGracefully();
@@ -139,6 +213,7 @@ describe("Marketing Touch delivery", () => {
     await waitForTestIdByDom(TID_TASK_SETTINGS_BUTTON, { timeout: 30_000 });
     const back = $('button[aria-label="Back to workspace"]');
     if (await back.isDisplayed()) await back.click();
+    if (claimVerification) await setCaptchaIpcMock([]);
   });
   for (const source of ["X", "Escape", "overlay"] as const) {
     const dismiss = async () => {
@@ -1460,5 +1535,48 @@ describe("Marketing Touch delivery", () => {
       campaign_id: campaignId,
       action_type: "cancel",
     });
+  });
+  it("MTC-CLAIM accepted: reports verification success and submits one claim", async () => {
+    await setCaptchaIpcMock(["e2e-param-1"]);
+    await byId("marketing-banner").waitForDisplayed({ timeout: 30000 });
+    await bannerAction().click();
+    await byId("cloud-content-dialog").waitForDisplayed({ timeout: 40000 });
+    expect(await byId("cloud-content-dialog").getText()).toContain("E2E claim succeeded");
+    const mock = await captchaIpcMock();
+    expect(mock?.requests).toEqual([E2E_CAPTCHA_REQUEST]);
+    expect(mock?.reports).toEqual([true]);
+    expect(
+      (await ledger()).requests.filter((path) => path.endsWith("/billing/claim")),
+    ).toHaveLength(1);
+  });
+  it("MTC-CLAIM rejected: reports rejection, retries, and then succeeds", async () => {
+    await setCaptchaIpcMock(["e2e-param-1", "e2e-param-2"]);
+    await fetch(`${origin()}/__e2e/marketing/claim-failure`, {
+      method: "POST",
+      body: JSON.stringify({ code: 400, data: { message: "captcha verify failed" } }),
+    });
+    await byId("marketing-banner").waitForDisplayed({ timeout: 30000 });
+    await bannerAction().click();
+    await byId("cloud-content-dialog").waitForDisplayed({ timeout: 40000 });
+    expect(await byId("cloud-content-dialog").getText()).toContain("E2E claim succeeded");
+    const mock = await captchaIpcMock();
+    expect(mock?.requests).toEqual([E2E_CAPTCHA_REQUEST, null]);
+    expect(mock?.reports).toEqual([false, true]);
+    expect(
+      (await ledger()).requests.filter((path) => path.endsWith("/billing/claim")),
+    ).toHaveLength(2);
+  });
+  it("MTC-CLAIM cancelled: closing verification sends no claim request", async () => {
+    await setCaptchaIpcMock([]);
+    await byId("marketing-banner").waitForDisplayed({ timeout: 30000 });
+    await bannerAction().click();
+    await browser.waitUntil(async () => (await captchaIpcMock())?.requests.length === 1, {
+      timeout: 15000,
+      timeoutMsg: "没有发起验证码参数请求",
+    });
+    expect(
+      (await ledger()).requests.filter((path) => path.endsWith("/billing/claim")),
+    ).toHaveLength(0);
+    expect((await captchaIpcMock())?.reports).toEqual([]);
   });
 });

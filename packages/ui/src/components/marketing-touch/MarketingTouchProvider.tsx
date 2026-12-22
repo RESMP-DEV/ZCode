@@ -272,7 +272,8 @@ export function MarketingTouchProvider({
             proof,
             signal,
           );
-          signal.throwIfAborted();
+          // undefined 仅表示用户在重试验证窗口关闭了验证；与失败结果区分。
+          if (!result) return { status: "cancelled" };
           if (!result.success)
             return {
               status: "failure",

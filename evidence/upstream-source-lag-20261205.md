@@ -25,7 +25,7 @@ There is no 4.1.x commit or tag, so a self-built client cannot reproduce or matc
 
 ## Why it matters for the weekend GLM-5.4 promotion
 
-The client sends exactly one version signal, `X-ZCode-App-Version: 4.0.0` (`packages/services/src/marketing-touch/marketingTouchService.ts:45`), and the server uses it to target campaigns. A campaign scoped to 4.1.x would never be delivered to a self-built 4.0.0 client, and no client-side change can fix that. Whether the weekend campaign is scoped this way is server-side and unverified.
+The inspected installed artifact sends exactly one version signal, `X-ZCode-App-Version: 4.0.0` (`packages/services/src/marketing-touch/marketingTouchService.ts:45`). That value comes from the desktop build's `ZCODE_VERSION` build metadata, so a rebuild can change the header. A changed header alone cannot establish campaign eligibility or compatibility. Whether the weekend campaign is scoped by app version is server-side and unverified.
 
 ## Ask
 

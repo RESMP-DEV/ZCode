@@ -3,7 +3,7 @@
 - Recorded: 2026-12-05 (America/Los_Angeles)
 - Companion receipts: `evidence/captcha-fix-rebuild-upstream-sync-20261205.md`, `evidence/upstream-source-lag-20261205.md`
 - Question: the relaunch succeeded, so why is there still no promotion popup, and are we doing something wrong?
-- Answer: the relaunch worked and the client is behaving correctly. The popup is server-delivered on a dynamic schedule, the account holds no weekend-build entitlement, and the community reports the same absence on the newest client.
+- Answer: the relaunch worked and the claim path is deployed. The account holds no weekend-build entitlement, and the community reports the same absence on the newest client. The cause of the missing popup is not established by the two `OK` queries: response parsing can discard a delivery, popup preparation can fail, and local display gates can suppress a pending promotion.
 
 ## Relaunch verification
 
@@ -54,7 +54,7 @@ No community report ties a captcha to this Dec 4-5 promotion; the captcha failur
 
 ## Conclusion and decision
 
-We are not doing anything incorrect. The claim path was already fixed and is deployed; the missing piece is a server delivery that the account never received, against a claim window that opened Dec 4 11:00 UTC and is capped by supply.
+No client-side claim defect was observed, and the claim path is fixed and deployed. The two `OK` query responses establish only that the client query calls succeeded; they do not establish that the server sent no popup. Without the response bodies and client processing for those queries, the cause of the absence is unknown: a delivery can be discarded by response parsing, popup preparation can fail, or the controller's local display gates can suppress it. The claim window opened Dec 4 11:00 UTC and is capped by supply.
 
 4.1.2 was not installed. Two reasons: the community reports the same absence on 4.1.2, and a normal launch of the official app is unsafe here because it would dispatch seven overdue automations against the shared `~/.zcode` and could migrate the shared database in a way that removing the app afterwards does not revert.
 

@@ -41,7 +41,7 @@ function isCaptchaRejection(value: unknown): boolean {
 export async function prepareRequestVerificationClaim(
   service: ICodingPlanSubscriptionService,
   signal: AbortSignal,
-  _onVerifying: () => void,
+  onVerifying: () => void,
 ): Promise<RequestVerificationProof | undefined> {
   signal.throwIfAborted();
   let captcha: RequestVerificationCaptchaConfig | null = null;
@@ -51,9 +51,12 @@ export async function prepareRequestVerificationClaim(
     signal.throwIfAborted();
     throw error;
   }
+  // 配置读取期间 controller 可能已经 dispose；不能在 abort 后继续打开验证窗口。
+  signal.throwIfAborted();
   const platform = reporter;
   // 服务端未要求验证，或当前平台没有验证窗口能力：按无验证头提交，由服务端裁决。
   if (!captcha || !platform?.requestCaptchaVerification) return {};
+  onVerifying();
   const onAbort = () => platform.closeCaptchaVerification?.();
   signal.addEventListener("abort", onAbort, { once: true });
   try {
@@ -79,15 +82,21 @@ export async function prepareRequestVerificationClaim(
 /**
  * 带验证证明提交领取。服务端驳回验证码时，把「未通过」交还 SDK 重新初始化并取下一轮参数后重试
  * （此时可能出现需要用户完成的交互式验证码）；其余结果原样返回，异常原样抛出。
+ * 返回 undefined 仅表示用户在重试验证窗口关闭了验证（取消），与服务端失败结果区分。
  */
 export async function submitRequestVerificationClaim(
   service: ICodingPlanSubscriptionService,
   request: Omit<ManualClaimPlanClaimRequest, keyof RequestVerificationProof>,
   proof: RequestVerificationProof,
   signal: AbortSignal,
-): Promise<ManualClaimPlanClaimResult> {
+): Promise<ManualClaimPlanClaimResult | undefined> {
+  signal.throwIfAborted();
   const platform = reporter;
   let current: RequestVerificationProof = proof;
+  // 整个提交过程（含驳回后的重试验证）都要响应取消：关闭当前 owner 的验证窗口，
+  // 让挂起的 requestCaptchaVerification 以 null 结束。
+  const onAbort = () => platform?.closeCaptchaVerification?.();
+  signal.addEventListener("abort", onAbort, { once: true });
   try {
     for (let round = 1; ; round += 1) {
       let result: ManualClaimPlanClaimResult | null = null;
@@ -103,23 +112,36 @@ export async function submitRequestVerificationClaim(
           ? isCaptchaRejection(thrown)
           : result !== null && !result.success && isCaptchaRejection(result);
       if (!rejected) {
+        // 先处理已经确定的结果/异常，再考虑取消：领取可能已在服务端生效，
+        // 不能因 await 期间 signal 被 abort 而把成功结果或真实业务错误换成 AbortError。
         if (thrown !== undefined) throw thrown;
-        return result as ManualClaimPlanClaimResult;
+        if (!result) throw new Error("manual_claim_result_missing");
+        // 成功分支也必须把「通过」交还 SDK，完成验证确认；窗口随后由 finally 关闭。
+        if (result.success) await platform?.reportCaptchaVerification?.(true);
+        return result;
       }
-      // 驳回发生在服务端处理领取之前，结果确定：按领取失败返回，不落入「结果未知」。
-      const rejectedResult: ManualClaimPlanClaimResult = { success: false, code: -1, message: "" };
-      if (round >= MAX_CAPTCHA_ROUNDS || !platform?.requestCaptchaVerification)
-        return rejectedResult;
+      if (round >= MAX_CAPTCHA_ROUNDS || !platform?.requestCaptchaVerification) {
+        // 最终驳回按原结果返回/原异常抛出，保留服务端 code/message；不伪造业务码。
+        if (thrown !== undefined) throw thrown;
+        if (!result) throw new Error("manual_claim_result_missing");
+        return result;
+      }
+      // 只有在还要发起下一轮验证/领取前才检查取消；已确定的结果/异常已在上面处理。
+      signal.throwIfAborted();
       await platform.reportCaptchaVerification?.(false);
       const next = await platform.requestCaptchaVerification();
       signal.throwIfAborted();
-      if (!next?.captchaVerifyParam) return rejectedResult;
+      if (!next?.captchaVerifyParam) {
+        // 用户关闭重试验证窗口：与服务器驳回区分，按取消处理。
+        return undefined;
+      }
       current = {
         captchaVerifyParam: next.captchaVerifyParam,
         captchaRegion: current.captchaRegion,
       };
     }
   } finally {
+    signal.removeEventListener("abort", onAbort);
     platform?.closeCaptchaVerification?.();
   }
 }
