@@ -35,7 +35,7 @@ Both bundles carry the captcha code, so the fix was already deployed; the rebuil
 - The running Preview main process PID 96148 started 2026-12-04 18:21:31, before the new `app.asar` (2026-12-05 02:28:12), so the live instance is **STALE**; a reload is required to load `20261205-022935-2371bc2e`.
 - Account is authenticated for delivery and claim: `zcodejwttoken` present (383 chars) and `account-provider:coding-plan:account:zai-individual-coding-plan:...:api-key` present in `~/.zcode/v2/credentials.json`.
 - The marketing poller is live: `~/.zcode/v2/logs/2026-12-05.log` shows `marketing-touch.query OK` on a 10-minute cadence (00:03, 00:13, ... 02:25).
-- What was measured: the client keeps no per-campaign delivery history, so server redelivery is not suppressed by per-campaign history. This does not establish that a redelivered campaign will be shown: `marketingTouchController` skips `showPending()` while a promotion is pending, a dialog is open, a claim error is present (`errorAction === "claim_zcode_plan"`), or `canOpen()` is false.
+- What was measured: the client keeps no per-campaign delivery history, so server redelivery is not suppressed by per-campaign history. This does not establish that a redelivered campaign will be shown: local display gates in `marketingTouchController.showPending()` suppress a pending promotion while the controller is disposed, a promotion is already pending, a dialog is open, a claim error is present (`errorAction === "claim_zcode_plan"` with a non-null `error`), or `canOpen()` is false.
 
 ## Toolchain repair
 

@@ -106,7 +106,6 @@ export async function submitRequestVerificationClaim(
       } catch (error) {
         thrown = error;
       }
-      signal.throwIfAborted();
       const rejected =
         thrown !== undefined
           ? isCaptchaRejection(thrown)
