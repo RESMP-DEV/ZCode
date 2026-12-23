@@ -347,15 +347,17 @@ export function createCaptchaVerificationController(options: {
         if (active.ownerId !== ownerId) throw new Error("captcha_verification_busy");
         // 传入完整 request 表示新开一轮验证；已有窗口不能静默忽略新的 language/scene。
         if (request !== undefined) throw new Error("captcha_verification_busy");
-        if (active.paramWaiter) throw new Error("captcha_verification_busy");
       }
       if (paramInFlight) {
         // 同一 owner 的重复取参数请求复用在途结果；新开一轮或别的 owner 仍然忙。
+        // 这个分支必须先于 paramWaiter 忙检查：waiter 装好后仍在途，重复请求
+        // 必须共享结果，否则渲染层会把 busy 当成取消并关闭窗口。
         if (request !== undefined || !active || active.ownerId !== ownerId) {
           throw new Error("captcha_verification_busy");
         }
         return paramInFlight;
       }
+      if (active?.paramWaiter) throw new Error("captcha_verification_busy");
       const run = async (): Promise<{ captchaVerifyParam: string } | null> => {
         // IPC 入口已校验过一次；这里再校验是因为场景参数会被写进验证码页面，不能依赖调用方。
         const current =
