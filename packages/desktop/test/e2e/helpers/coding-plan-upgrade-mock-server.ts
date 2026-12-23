@@ -172,6 +172,20 @@ export async function startCodingPlanUpgradeMockServer(
         return;
       }
       if (await marketing?.handle(request, response)) return;
+      if (request.method === "POST" && pathname === "/__e2e/coding-plan/captcha-config") {
+        const payload = await readJsonBody<{
+          captcha?: {
+            enabled: boolean;
+            sceneId: string;
+            prefix: string;
+            region: string;
+          } | null;
+        }>(request);
+        // 手动领取验证码场景默认关闭；用例必须在重载后、点击领取前显式下发或清除。
+        state.clientConfigPayload.data.configs.captcha = payload.captcha ?? undefined;
+        sendJson(response, { ok: true });
+        return;
+      }
       if (!marketing && pathname === "/api/v1/marketing/touch") {
         sendJson(response, {
           code: 0,
@@ -1041,6 +1055,12 @@ interface CodingPlanClientConfigFixture {
           }>
         >
       >;
+      captcha?: {
+        enabled: boolean;
+        sceneId: string;
+        prefix: string;
+        region: string;
+      };
     };
   };
 }

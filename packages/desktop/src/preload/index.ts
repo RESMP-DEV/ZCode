@@ -115,6 +115,7 @@ import type {
   CreateTempTextAttachmentRequest,
   MaterializeWorkflowArtifactFileRequest,
   OpenCuaPermissionOnboardingOptions,
+  RequestVerificationCaptchaRequest,
   ConfigureFinalArmsCustomEventE2ERequest,
   FinalArmsCustomEventE2EEntry,
 } from "@zcode/shared";
@@ -813,6 +814,16 @@ contextBridge.exposeInMainWorld("zcode", {
   openInFileManager: (path: string) => ipcRenderer.invoke(PlatformChannels.OpenInFileManager, path),
   /** 使用系统默认应用打开本地文件 */
   openExternalFile: (path: string) => ipcRenderer.invoke(PlatformChannels.OpenExternalFile, path),
+  /** 打开（或复用）人机验证窗口并等待本轮验证参数；窗口被关闭时返回 null */
+  requestCaptchaVerification: (request?: RequestVerificationCaptchaRequest) =>
+    ipcRenderer.invoke(PlatformChannels.RequestCaptchaVerification, request),
+  /** 回传服务端对验证参数的校验结果 */
+  reportCaptchaVerification: (accepted: boolean) =>
+    ipcRenderer.invoke(PlatformChannels.ReportCaptchaVerification, accepted),
+  /** 关闭人机验证窗口（取消） */
+  closeCaptchaVerification: () => {
+    void ipcRenderer.invoke(PlatformChannels.CloseCaptchaVerification);
+  },
   /** 打开 ZCode Computer Use 完整权限引导 */
   openCuaPermissionOnboarding: (options?: OpenCuaPermissionOnboardingOptions) =>
     ipcRenderer.invoke(PlatformChannels.OpenCuaPermissionOnboarding, options),

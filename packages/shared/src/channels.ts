@@ -99,6 +99,10 @@ import type {
   OpenCuaPermissionOnboardingOptions,
   PrepareCuaHelperPermissionDragResult,
 } from "./cuaAccessibilitySettings.js";
+import type {
+  RequestVerificationCaptchaRequest,
+  RequestVerificationCaptchaResult,
+} from "./request-security-edition/verification-policy.js";
 
 // ============================================================================
 // RPC 服务频道 —— 通过 ChannelServer/ChannelClient 传输
@@ -409,6 +413,12 @@ export const PlatformChannels = {
   OpenInFileManager: "zcode:open-in-file-manager",
   /** Renderer → Main：使用系统默认应用打开本地文件 */
   OpenExternalFile: "zcode:open-external-file",
+  /** Renderer → Main：打开（或复用）人机验证窗口并等待本轮验证参数 */
+  RequestCaptchaVerification: "zcode:request-captcha-verification",
+  /** Renderer → Main：回传服务端对验证参数的校验结果 */
+  ReportCaptchaVerification: "zcode:report-captcha-verification",
+  /** Renderer → Main：关闭人机验证窗口 */
+  CloseCaptchaVerification: "zcode:close-captcha-verification",
   /** Renderer → Main：打开 ZCode Computer Use 权限引导 */
   OpenCuaPermissionOnboarding: "zcode:open-cua-permission-onboarding",
   /** Renderer → Main：取消当前 renderer 发起的一次权限引导 participant */
@@ -1203,6 +1213,18 @@ export interface PlatformChannelMap {
   [PlatformChannels.OpenExternalFile]: {
     request: string;
     response: { success: boolean; error?: string };
+  };
+  [PlatformChannels.RequestCaptchaVerification]: {
+    request: RequestVerificationCaptchaRequest | undefined;
+    response: RequestVerificationCaptchaResult | null;
+  };
+  [PlatformChannels.ReportCaptchaVerification]: {
+    request: boolean;
+    response: void;
+  };
+  [PlatformChannels.CloseCaptchaVerification]: {
+    request: undefined;
+    response: void;
   };
   [PlatformChannels.OpenCuaPermissionOnboarding]: {
     request: OpenCuaPermissionOnboardingOptions | undefined;

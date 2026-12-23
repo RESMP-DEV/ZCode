@@ -2807,3 +2807,11 @@ exceptions:
     rule: unmanaged-new-file
     paths: [packages/desktop/src/main/desktopWindowTransform.ts]
     reason: v4.2.0 已合入的 Linux 窗口缩放/拖动状态跟踪器（commit 3f367f4680），位于既有的 desktopWindowChrome.ts 同目录并仅由其调用以在非拖动期间移除外壳 clip-path；原提交漏登架构例外，不新增模块边界，接管整个 desktop 主进程目录不在本次开源同步范围内。
+  - id: fork-manual-claim-captcha-unmanaged-files
+    rule: unmanaged-new-file
+    paths:
+      - packages/desktop/src/main/desktopCaptchaVerification.ts
+      - packages/ui/src/request-security-edition/RequestSecurityHost.tsx
+      - packages/ui/src/request-security-edition/claim.ts
+      - packages/ui/src/request-security-edition/index.ts
+    reason: 自建发行的手动领取人机验证（specs/manual-claim-captcha.md）。UI 请求安全目录是上游划定的发行策略目录，errors.ts 已按精确路径准入（request-verification-config-recovery-presentation）；claim.ts 与 index.ts 承接同一契约，RequestSecurityHost.tsx 只注入平台服务与语言。desktopCaptchaVerification.ts 是 Main 持有的沙箱验证窗口，只经类型化平台频道被调用。模型请求的请求安全桩保持不变；接管整个 desktop main 与 UI 安全目录是单独的边界整理，不在本次范围内。

@@ -44,6 +44,10 @@ import {
   type WebRemoteControlIpcManager,
 } from "./desktopWebRemoteControlIpc.js";
 import { openFileUrlInDefaultApp, openPathInDefaultApp } from "./desktopMainIpcHelpers.js";
+import {
+  createCaptchaVerificationController,
+  parseCaptchaVerificationRequest,
+} from "./desktopCaptchaVerification.js";
 import type { ConfirmExecutableFileOpen } from "@desktop/main/file-open-apps/index.js";
 import { getStabilityLifecycleScene } from "@desktop/main/desktopStabilityTelemetry.js";
 
@@ -393,6 +397,24 @@ export function registerRemoteIpcHandlers(options: {
   ipcMain.handle(PlatformChannels.OpenExternalFile, async (_event, rawPath: string) =>
     openPathInDefaultApp(rawPath, options.logger, options.confirmExecutableFileOpen),
   );
+
+  // 人机验证窗口（specs/manual-claim-captcha.md）：Main 持有窗口与页面消息，
+  // Renderer 只经平台服务取本轮参数、回传校验结果、关闭窗口；owner 取自 event.sender，
+  // 防止另一个 renderer 结算或关闭当前窗口的验证。
+  const captchaVerification = createCaptchaVerificationController({ logger: options.logger });
+  ipcMain.handle(PlatformChannels.RequestCaptchaVerification, (event, raw: unknown) =>
+    captchaVerification.requestCaptchaParam(
+      event.sender.id,
+      parseCaptchaVerificationRequest(raw),
+      BrowserWindow.fromWebContents(event.sender),
+    ),
+  );
+  ipcMain.handle(PlatformChannels.ReportCaptchaVerification, (event, accepted: unknown) =>
+    captchaVerification.reportCaptchaVerification(event.sender.id, accepted === true),
+  );
+  ipcMain.handle(PlatformChannels.CloseCaptchaVerification, (event) => {
+    captchaVerification.closeCaptchaVerification(event.sender.id);
+  });
 
   ipcMain.on(PlatformChannels.RendererReady, (event) => {
     const hasPendingOAuthCallback = deliverPendingDeepLink(event.sender);

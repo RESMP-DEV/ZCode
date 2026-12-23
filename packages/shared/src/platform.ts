@@ -52,6 +52,10 @@ import type {
   OpenCuaPermissionOnboardingOptions,
   PrepareCuaHelperPermissionDragResult,
 } from "./cuaAccessibilitySettings.js";
+import type {
+  RequestVerificationCaptchaRequest,
+  RequestVerificationCaptchaResult,
+} from "./request-security-edition/verification-policy.js";
 import type { BrowserViewportSize } from "./browser-use/command-metadata.js";
 import type { BrowserUseExtensionBrowser } from "./browser-use/backend.js";
 import type {
@@ -1050,6 +1054,21 @@ export interface IPlatformService {
 
   /** 使用系统默认应用打开本地文件；普通 Web 平台返回 unsupported。 */
   openExternalFile?(path: string): Promise<{ success: boolean; error?: string }>;
+
+  /**
+   * 打开人机验证窗口并取回本轮验证参数；传入 undefined 时复用已打开的窗口取下一轮。
+   * Desktop only；用户关闭窗口时返回 null。
+   */
+  requestCaptchaVerification?(
+    request?: RequestVerificationCaptchaRequest,
+  ): Promise<RequestVerificationCaptchaResult | null>;
+  /**
+   * 把服务端的校验结果交还验证窗口：通过后窗口关闭，未通过则验证码重新初始化等待二次验证。
+   * Desktop only。
+   */
+  reportCaptchaVerification?(accepted: boolean): Promise<void>;
+  /** 关闭人机验证窗口（取消）。Desktop only。 */
+  closeCaptchaVerification?(): void;
 
   /** 打开 ZCode Computer Use 的完整权限引导。Desktop only。 */
   openCuaPermissionOnboarding?(

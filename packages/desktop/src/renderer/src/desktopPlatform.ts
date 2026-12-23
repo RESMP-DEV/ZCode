@@ -83,6 +83,17 @@ export function createDesktopPlatform(options: {
     canOpenCommunity: (locale) => window.zcode.canOpenCommunity(locale),
     openInFileManager: (path) => window.zcode.openInFileManager(path),
     openExternalFile: (path) => window.zcode.openExternalFile(path),
+    requestCaptchaVerification: window.zcode.requestCaptchaVerification
+      ? (request) => window.zcode.requestCaptchaVerification?.(request) ?? Promise.resolve(null)
+      : undefined,
+    reportCaptchaVerification: window.zcode.reportCaptchaVerification
+      ? (accepted) => window.zcode.reportCaptchaVerification?.(accepted) ?? Promise.resolve()
+      : undefined,
+    closeCaptchaVerification: window.zcode.closeCaptchaVerification
+      ? () => {
+          window.zcode.closeCaptchaVerification?.();
+        }
+      : undefined,
     openCuaPermissionOnboarding: window.zcode.openCuaPermissionOnboarding
       ? (permissionOptions) =>
           window.zcode.openCuaPermissionOnboarding?.(permissionOptions) ??

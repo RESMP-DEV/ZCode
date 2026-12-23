@@ -1,5 +1,6 @@
 import {
   prepareRequestVerificationClaim,
+  submitRequestVerificationClaim,
   useRequestVerificationPrewarm,
 } from "@/request-security-edition/claim.js";
 import { requestVerificationClaimFailureMessageId } from "@/request-security-edition/errors.js";
@@ -264,11 +265,15 @@ export function MarketingTouchProvider({
             };
           phase("submitting");
           submitted = true;
-          const result = await services.codingPlanSubscriptionService.claimManualPlan({
-            planId: action.args.plan_id,
-            ...proof,
-          });
-          signal.throwIfAborted();
+          // 经验证流程提交：服务端驳回验证码时在同一验证会话里重试，其余结果与直接提交一致。
+          const result = await submitRequestVerificationClaim(
+            services.codingPlanSubscriptionService,
+            { planId: action.args.plan_id },
+            proof,
+            signal,
+          );
+          // undefined 仅表示用户在重试验证窗口关闭了验证；与失败结果区分。
+          if (!result) return { status: "cancelled" };
           if (!result.success)
             return {
               status: "failure",
