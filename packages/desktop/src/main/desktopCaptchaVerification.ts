@@ -164,8 +164,10 @@ export function createCaptchaVerificationController(options: {
   let captchaSession: ReturnType<typeof session.fromPartition> | null = null;
   let storageClear: Promise<void> = Promise.resolve();
   // 同一时刻只允许一个在途的参数请求：忙检查是同步的，而后续有 await，
-  // 没有这个标记时第二个调用会穿过检查并覆盖第一个 waiter。
-  let paramInFlight = false;
+  // 没有这个句柄时第二个调用会穿过检查并覆盖第一个 waiter。同一 owner 的
+  // 重复请求共享它在途的结果，而不是抛错，因为渲染层对任何错误都会关闭
+  // 验证窗口，那会把第一个在途请求按取消打断。
+  let paramInFlight: Promise<{ captchaVerifyParam: string } | null> | null = null;
 
   const getCaptchaSession = (): ReturnType<typeof session.fromPartition> => {
     if (captchaSession) return captchaSession;
@@ -347,9 +349,14 @@ export function createCaptchaVerificationController(options: {
         if (request !== undefined) throw new Error("captcha_verification_busy");
         if (active.paramWaiter) throw new Error("captcha_verification_busy");
       }
-      if (paramInFlight) throw new Error("captcha_verification_busy");
-      paramInFlight = true;
-      try {
+      if (paramInFlight) {
+        // 同一 owner 的重复取参数请求复用在途结果；新开一轮或别的 owner 仍然忙。
+        if (request !== undefined || !active || active.ownerId !== ownerId) {
+          throw new Error("captcha_verification_busy");
+        }
+        return paramInFlight;
+      }
+      const run = async (): Promise<{ captchaVerifyParam: string } | null> => {
         // IPC 入口已校验过一次；这里再校验是因为场景参数会被写进验证码页面，不能依赖调用方。
         const current =
           active ??
@@ -431,8 +438,12 @@ export function createCaptchaVerificationController(options: {
             settle(null);
           }
         });
+      };
+      paramInFlight = run();
+      try {
+        return await paramInFlight;
       } finally {
-        paramInFlight = false;
+        paramInFlight = null;
       }
     },
     async reportCaptchaVerification(ownerId, accepted) {
