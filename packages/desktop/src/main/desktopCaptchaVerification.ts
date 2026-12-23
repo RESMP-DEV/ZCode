@@ -163,6 +163,9 @@ export function createCaptchaVerificationController(options: {
   let active: ActiveCaptcha | null = null;
   let captchaSession: ReturnType<typeof session.fromPartition> | null = null;
   let storageClear: Promise<void> = Promise.resolve();
+  // 同一时刻只允许一个在途的参数请求：忙检查是同步的，而后续有 await，
+  // 没有这个标记时第二个调用会穿过检查并覆盖第一个 waiter。
+  let paramInFlight = false;
 
   const getCaptchaSession = (): ReturnType<typeof session.fromPartition> => {
     if (captchaSession) return captchaSession;
@@ -344,86 +347,93 @@ export function createCaptchaVerificationController(options: {
         if (request !== undefined) throw new Error("captcha_verification_busy");
         if (active.paramWaiter) throw new Error("captcha_verification_busy");
       }
-      // IPC 入口已校验过一次；这里再校验是因为场景参数会被写进验证码页面，不能依赖调用方。
-      const current =
-        active ??
-        (request ? open(ownerId, parseCaptchaVerificationRequest(request)!, parent) : null);
-      if (!current) return null;
+      if (paramInFlight) throw new Error("captcha_verification_busy");
+      paramInFlight = true;
       try {
-        await current.ready;
-      } catch (error) {
-        if (isWindowClosedError(error)) {
-          if (!current.win.isDestroyed()) current.win.close();
-          return null;
-        }
-        if (!current.win.isDestroyed()) current.win.close();
-        throw error;
-      }
-      const wait = current.triggerNotBefore - Date.now();
-      if (wait > 0) await delay(wait);
-      if (active !== current || current.win.isDestroyed()) return null;
-      if (current.pendingParam) {
-        const captchaVerifyParam = current.pendingParam;
-        current.pendingParam = null;
-        return { captchaVerifyParam };
-      }
-      current.triggerNotBefore = Date.now() + TRIGGER_INTERVAL_MS;
-      try {
-        await current.win.webContents.executeJavaScript("window.__zcodeCaptcha.trigger()", true);
-      } catch (error) {
-        if (active !== current || current.win.isDestroyed()) return null;
-        if (!current.win.isDestroyed()) current.win.close();
-        throw error;
-      }
-      if (active !== current || current.win.isDestroyed()) return null;
-      if (current.pendingParam) {
-        const captchaVerifyParam = current.pendingParam;
-        current.pendingParam = null;
-        return { captchaVerifyParam };
-      }
-      return new Promise((resolve) => {
-        // SDK 异步初始化完成的时机不可观测：首次触发后迟迟没有回调时按间隔再触发（等同用户再次点击）。
-        let attempts = 1;
-        const retry = setInterval(() => {
-          if (
-            current.paramWaiter !== settle ||
-            attempts >= MAX_TRIGGER_ATTEMPTS ||
-            current.win.isDestroyed()
-          ) {
-            clearInterval(retry);
-            return;
+        // IPC 入口已校验过一次；这里再校验是因为场景参数会被写进验证码页面，不能依赖调用方。
+        const current =
+          active ??
+          (request ? open(ownerId, parseCaptchaVerificationRequest(request)!, parent) : null);
+        if (!current) return null;
+        try {
+          await current.ready;
+        } catch (error) {
+          if (isWindowClosedError(error)) {
+            if (!current.win.isDestroyed()) current.win.close();
+            return null;
           }
-          attempts += 1;
-          void current.win.webContents
-            .executeJavaScript("window.__zcodeCaptcha.trigger()", true)
-            .catch(() => clearInterval(retry));
-        }, TRIGGER_RETRY_MS);
-        // SDK 始终没有回调（场景失效、网络异常）时不能让「验证中」无限挂起；超时按用户取消处理。
-        const timer = setTimeout(() => {
-          if (current.paramWaiter !== settle) return;
-          current.paramWaiter = null;
-          options.logger.warn("[captcha-verification] 等待验证参数超时", {});
-          settle(null);
           if (!current.win.isDestroyed()) current.win.close();
-        }, PARAM_TIMEOUT_MS);
-        const settle = (result: { captchaVerifyParam: string } | null) => {
-          clearInterval(retry);
-          clearTimeout(timer);
-          resolve(result);
-        };
-        current.paramWaiter = settle;
+          throw error;
+        }
+        const wait = current.triggerNotBefore - Date.now();
+        if (wait > 0) await delay(wait);
+        if (active !== current || current.win.isDestroyed()) return null;
         if (current.pendingParam) {
           const captchaVerifyParam = current.pendingParam;
           current.pendingParam = null;
-          settle({ captchaVerifyParam });
-          return;
+          return { captchaVerifyParam };
         }
-        // 窗口可能在 executeJavaScript 完成后、waiter 赋值前关闭；赋值后必须复查，避免挂到已销毁窗口。
-        if (active !== current || current.win.isDestroyed()) {
-          current.paramWaiter = null;
-          settle(null);
+        current.triggerNotBefore = Date.now() + TRIGGER_INTERVAL_MS;
+        try {
+          await current.win.webContents.executeJavaScript("window.__zcodeCaptcha.trigger()", true);
+        } catch (error) {
+          if (active !== current || current.win.isDestroyed()) return null;
+          if (!current.win.isDestroyed()) current.win.close();
+          throw error;
         }
-      });
+        if (active !== current || current.win.isDestroyed()) return null;
+        if (current.pendingParam) {
+          const captchaVerifyParam = current.pendingParam;
+          current.pendingParam = null;
+          return { captchaVerifyParam };
+        }
+        // await 使 finally 在 waiter 结算后才清除在途标记；直接 return 会让标记提前释放。
+        return await new Promise((resolve) => {
+          // SDK 异步初始化完成的时机不可观测：首次触发后迟迟没有回调时按间隔再触发（等同用户再次点击）。
+          let attempts = 1;
+          const retry = setInterval(() => {
+            if (
+              current.paramWaiter !== settle ||
+              attempts >= MAX_TRIGGER_ATTEMPTS ||
+              current.win.isDestroyed()
+            ) {
+              clearInterval(retry);
+              return;
+            }
+            attempts += 1;
+            void current.win.webContents
+              .executeJavaScript("window.__zcodeCaptcha.trigger()", true)
+              .catch(() => clearInterval(retry));
+          }, TRIGGER_RETRY_MS);
+          // SDK 始终没有回调（场景失效、网络异常）时不能让「验证中」无限挂起；超时按用户取消处理。
+          const timer = setTimeout(() => {
+            if (current.paramWaiter !== settle) return;
+            current.paramWaiter = null;
+            options.logger.warn("[captcha-verification] 等待验证参数超时", {});
+            settle(null);
+            if (!current.win.isDestroyed()) current.win.close();
+          }, PARAM_TIMEOUT_MS);
+          const settle = (result: { captchaVerifyParam: string } | null) => {
+            clearInterval(retry);
+            clearTimeout(timer);
+            resolve(result);
+          };
+          current.paramWaiter = settle;
+          if (current.pendingParam) {
+            const captchaVerifyParam = current.pendingParam;
+            current.pendingParam = null;
+            settle({ captchaVerifyParam });
+            return;
+          }
+          // 窗口可能在 executeJavaScript 完成后、waiter 赋值前关闭；赋值后必须复查，避免挂到已销毁窗口。
+          if (active !== current || current.win.isDestroyed()) {
+            current.paramWaiter = null;
+            settle(null);
+          }
+        });
+      } finally {
+        paramInFlight = false;
+      }
     },
     async reportCaptchaVerification(ownerId, accepted) {
       const current = active;
